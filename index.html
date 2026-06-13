@@ -1,0 +1,1697 @@
+<!DOCTYPE html>
+<html lang="fr" class="bg-[#050505] text-[#fbfbfb]">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Droppex Arena - Snooker Championship</title>
+    <!-- Tailwind CSS v3 via Play CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- React & ReactDOM -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@0.344.0"></script>
+    
+    <style>
+        body {
+            font-family: 'Inter', system-ui, sans-serif;
+            overflow-x: hidden;
+            background-color: #050505;
+            color: #fbfbfb;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .font-mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        /* Custom neon scrollbar */
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0d0d0d;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1e3a24;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #10e060;
+        }
+    </style>
+</head>
+<body class="min-h-screen text-slate-100 flex flex-col relative antialiased selection:bg-[#c5a059] selection:text-black">
+
+<div id="retro-snooker-app" class="min-h-screen flex flex-col z-10 relative"></div>
+
+<script type="text/javascript">
+    const { useState, useEffect, useRef } = React;
+
+    // Web Audio Synthesizer (Realistic clacks, sweeps & custom chimes)
+    class AudioSynth {
+        constructor() {
+            this.ctx = null;
+        }
+        init() {
+            if (!this.ctx) {
+                this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+        }
+        playCollision(volume = 1) {
+            this.init();
+            if (!this.ctx) return;
+            const volVal = Math.min(Math.max(volume, 0.05), 1);
+            
+            // Generate primary high frequency billiard "clack"
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(2200, this.ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(800, this.ctx.currentTime + 0.02);
+            
+            gain.gain.setValueAtTime(volVal * 0.35, this.ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.02);
+            
+            osc.start();
+            osc.stop(this.ctx.currentTime + 0.03);
+
+            // Secondary softer wooden background thud
+            const osc2 = this.ctx.createOscillator();
+            const gain2 = this.ctx.createGain();
+            osc2.connect(gain2);
+            gain2.connect(this.ctx.destination);
+            
+            osc2.type = 'sine';
+            osc2.frequency.setValueAtTime(150, this.ctx.currentTime);
+            osc2.frequency.exponentialRampToValueAtTime(40, this.ctx.currentTime + 0.05);
+            
+            gain2.gain.setValueAtTime(volVal * 0.2, this.ctx.currentTime);
+            gain2.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.06);
+            
+            osc2.start();
+            osc2.stop(this.ctx.currentTime + 0.07);
+        }
+        playSunk() {
+            this.init();
+            if (!this.ctx) return;
+            // Pocket leather drop sound
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(120, this.ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(30, this.ctx.currentTime + 0.15);
+            
+            gain.gain.setValueAtTime(0.4, this.ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.18);
+            
+            osc.start();
+            osc.stop(this.ctx.currentTime + 0.2);
+        }
+        playRewardChime() {
+            this.init();
+            if (!this.ctx) return;
+            // Arpeggiator reward sound
+            const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+            notes.forEach((freq, idx) => {
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(freq, this.ctx.currentTime + idx * 0.08);
+                
+                gain.gain.setValueAtTime(0.18, this.ctx.currentTime + idx * 0.08);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + idx * 0.08 + 0.35);
+                
+                osc.start(this.ctx.currentTime + idx * 0.08);
+                osc.stop(this.ctx.currentTime + idx * 0.08 + 0.4);
+            });
+        }
+        playFoulBuzzer() {
+            this.init();
+            if (!this.ctx) return;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(120, this.ctx.currentTime);
+            osc.frequency.setValueAtTime(100, this.ctx.currentTime + 0.1);
+            
+            gain.gain.setValueAtTime(0.2, this.ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.25);
+            
+            osc.start();
+            osc.stop(this.ctx.currentTime + 0.3);
+        }
+        playWhipStrike(power = 50) {
+            this.init();
+            if (!this.ctx) return;
+            const strength = Math.min(Math.max(power / 100, 0.1), 1);
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(800, this.ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(180, this.ctx.currentTime + 0.08);
+            
+            gain.gain.setValueAtTime(strength * 0.3, this.ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + 0.09);
+            
+            osc.start();
+            osc.stop(this.ctx.currentTime + 0.1);
+        }
+    }
+
+    const audio = new AudioSynth();
+
+    // Constant Game Specs
+    const TABLE_WIDTH = 800;
+    const TABLE_HEIGHT = 400;
+    const BALL_RADIUS = 8.5; 
+    const POCKET_RADIUS = 17;
+    const FRICTION = 0.983;
+
+    const POCKETS = [
+        { id: 'TL', x: 10, y: 10 },
+        { id: 'TM', x: 400, y: 6 },
+        { id: 'TR', x: 790, y: 10 },
+        { id: 'BL', x: 10, y: 390 },
+        { id: 'BM', x: 400, y: 394 },
+        { id: 'BR', x: 790, y: 390 },
+    ];
+
+    const BALL_SPECS = {
+        white: { points: 0, colorHex: '#FDFEFE', name: 'Bille Blanche' },
+        red: { points: 1, colorHex: '#E74C3C', name: 'Rouge' },
+        yellow: { points: 2, colorHex: '#F1C40F', name: 'Jaune' },
+        green: { points: 3, colorHex: '#27AE60', name: 'Verte' },
+        brown: { points: 4, colorHex: '#935116', name: 'Marron' },
+        blue: { points: 5, colorHex: '#2980B9', name: 'Bleue' },
+        pink: { points: 6, colorHex: '#F5B041', name: 'Rose' },
+        black: { points: 7, colorHex: '#1C2833', name: 'Noire' },
+    };
+
+    const COLOR_SPOTS = {
+        brown: { x: 200, y: 200 },
+        green: { x: 200, y: 140 },
+        yellow: { x: 200, y: 260 },
+        blue: { x: 400, y: 200 },
+        pink: { x: 570, y: 200 },
+        black: { x: 730, y: 200 },
+    };
+
+    const OPPONENTS = [
+        { id: 'chauffeur', name: 'Le Chauffeur', role: 'Amateur rutilant', difficulty: 'rookie', desc: 'Ajuste son veston noir avant d\'écraser la queue contre son volant de limousine.', quote: 'En route pour une raclée d\'élégance !' },
+        { id: 'chef', name: 'Le Chef Cuisinier', role: 'Cordon Bleu furieux', difficulty: 'amateur', desc: 'Frappe agile avec sa louche cloutée tout en assaisonnant ses billes de graisse de poulet rôti.', quote: 'Je vais te faire mijoter à feu doux !' },
+        { id: 'mecanicien', name: 'Le Mécanicien', role: 'Bricoleur hilare', difficulty: 'pro', desc: 'Répare sa visée à la clé anglaise de 12 dans son vieux garage de banlieue.', quote: 'Attention aux étincelles de rétro !' },
+        { id: 'militaire', name: 'Le Militaire', role: 'Commandant d\'Acier', difficulty: 'elite', desc: 'Sinue son coup de queue avec une discipline balistique digne d\'un pont de navire de guerre.', quote: 'Rompez ! Trajectoire calculée au micromètre près.' },
+        { id: 'italien', name: 'L\'Italien', role: 'Champion d\'Azur', difficulty: 'legend', desc: 'Emporte le public par ses gesticulations lyriques, agitant fièrement son tricolore bleu ciel.', quote: 'Forza ! Mon coup coulé va chanter comme l\'opéra !' }
+    ];
+
+    const SHOP_CUES = [
+        { id: 'classic', name: 'Queue Classique Frêne', power: 45, spin: 40, aim: 40, price: 0, colorHex: '#D4AF37', secondaryHex: '#795548', unlocked: true },
+        { id: 'carbon', name: 'Fibre de Carbone Shadow', power: 65, spin: 50, aim: 65, price: 300, colorHex: '#212121', secondaryHex: '#00E5FF', unlocked: false },
+        { id: 'dragon', name: 'Dragon d\'Or Sacré', power: 75, spin: 70, aim: 75, price: 600, colorHex: '#FFD700', secondaryHex: '#B71C1C', unlocked: false },
+        { id: 'cyber', name: 'Cyber Néon V5', power: 88, spin: 85, aim: 80, price: 1000, colorHex: '#E040FB', secondaryHex: '#18FFFF', unlocked: false },
+        { id: 'nebula', name: 'Nébuleuse Cosmique', power: 99, spin: 98, aim: 95, price: 2000, colorHex: '#3D5AFE', secondaryHex: '#F50057', unlocked: false }
+    ];
+
+    const CLOTH_THEMES = [
+        { id: 'forest', name: 'Vert Forêt Royal', clothColor: '#1B5E20', borderHex: '#3E2723', glow: '#76FF03', price: 0, unlocked: true },
+        { id: 'royal_blue', name: 'Bleu de Saphir', clothColor: '#0D47A1', borderHex: '#212121', glow: '#00E5FF', price: 250, unlocked: false },
+        { id: 'charcoal', name: 'Charbon Volcanique', clothColor: '#121212', borderHex: '#424242', glow: '#FF3D00', price: 400, unlocked: false },
+        { id: 'velvet', name: 'Velours Cramoisi', clothColor: '#780016', borderHex: '#3E2723', glow: '#FFFF00', price: 650, unlocked: false }
+    ];
+
+    function createBall(type, x, y) {
+        const spec = BALL_SPECS[type];
+        return {
+            id: `${type}_${Math.random().toString(36).substr(2, 9)}`,
+            type, x, y, vx: 0, vy: 0,
+            radius: BALL_RADIUS,
+            points: spec.points,
+            colorHex: spec.colorHex,
+            isPotted: false,
+            isSpottedOnSpawn: type !== 'white' && type !== 'red',
+            spawnX: x, spawnY: y,
+            spinX: 0, spinY: 0,
+            rotX: 0, rotY: 0, rotZ: 0
+        };
+    }
+
+    function initSnookerBalls() {
+        const list = [];
+        // Cue ball
+        list.push(createBall('white', 160, 200));
+        // Main colors
+        list.push(createBall('brown', COLOR_SPOTS.brown.x, COLOR_SPOTS.brown.y));
+        list.push(createBall('green', COLOR_SPOTS.green.x, COLOR_SPOTS.green.y));
+        list.push(createBall('yellow', COLOR_SPOTS.yellow.x, COLOR_SPOTS.yellow.y));
+        list.push(createBall('blue', COLOR_SPOTS.blue.x, COLOR_SPOTS.blue.y));
+        list.push(createBall('pink', COLOR_SPOTS.pink.x, COLOR_SPOTS.pink.y));
+        list.push(createBall('black', COLOR_SPOTS.black.x, COLOR_SPOTS.black.y));
+
+        // Wedge of 15 Reds placed downstream of pink
+        const startX = COLOR_SPOTS.pink.x + 22;
+        const startY = 200;
+        const cols = 5;
+        const stepX = BALL_RADIUS * 1.732;
+        const stepY = BALL_RADIUS * 2.05;
+
+        for (let c = 0; c < cols; c++) {
+            const colX = startX + c * stepX;
+            const colStartY = startY - (c * stepY) / 2;
+            for (let r = 0; r <= c; r++) {
+                const colY = colStartY + r * stepY;
+                list.push(createBall('red', colX, colY));
+            }
+        }
+        return list;
+    }
+
+    // High fidelity physical micro-steps integration engine
+    function updatePhysics(balls, onCol, onPot, dtMultiplier = 1.0) {
+        let hasMovement = false;
+        const border = 18;
+        const leftWall = border;
+        const rightWall = TABLE_WIDTH - border;
+        const topWall = border;
+        const bottomWall = TABLE_HEIGHT - border;
+
+        const SUB_STEPS = 8;
+        const stepSize = dtMultiplier / SUB_STEPS;
+        const microFriction = Math.pow(FRICTION, stepSize);
+
+        for (let tick = 0; tick < SUB_STEPS; tick++) {
+            for (let i = 0; i < balls.length; i++) {
+                const b = balls[i];
+                if (b.isPotted) continue;
+
+                const speed = Math.hypot(b.vx, b.vy);
+                if (speed > 0.005 || Math.abs(b.spinX || 0) > 0.01 || Math.abs(b.spinY || 0) > 0.01) {
+                    hasMovement = true;
+
+                    // Side Spin Curvatures (Swerve English)
+                    if (b.type === 'white' && b.spinX && speed > 0.01) {
+                        const swerve = 0.012;
+                        const px = -b.vy / speed;
+                        const py = b.vx / speed;
+                        b.vx += px * b.spinX * swerve * stepSize;
+                        b.vy += py * b.spinX * swerve * stepSize;
+                    }
+
+                    // Vertical draw/push spin traction
+                    if (b.spinY && Math.abs(b.spinY) > 0.01) {
+                        const tract = 0.035;
+                        const angle = speed > 0.01 ? Math.atan2(b.vy, b.vx) : 0;
+                        b.vx += Math.cos(angle) * b.spinY * tract * stepSize;
+                        b.vy += Math.sin(angle) * b.spinY * tract * stepSize;
+                        b.spinY *= Math.pow(0.95, stepSize);
+                    }
+
+                    b.x += b.vx * stepSize;
+                    b.y += b.vy * stepSize;
+
+                    // Spin decay
+                    b.rotX = (b.rotX || 0) + b.vy * 0.08 * stepSize;
+                    b.rotY = (b.rotY || 0) - b.vx * 0.08 * stepSize;
+                    if (b.spinX) {
+                        b.rotZ = (b.rotZ || 0) + b.spinX * 0.04 * stepSize;
+                        b.spinX *= Math.pow(0.985, stepSize);
+                    }
+
+                    b.vx *= microFriction;
+                    b.vy *= microFriction;
+
+                    if (Math.hypot(b.vx, b.vy) < 0.05) {
+                        b.vx = 0; b.vy = 0;
+                    }
+
+                    // Left & Right Cushion hit
+                    if (b.x < leftWall + b.radius) {
+                        b.x = leftWall + b.radius;
+                        b.vx = -b.vx * 0.85;
+                        if (b.spinX) {
+                            b.vy += b.spinX * 0.9;
+                            b.spinX *= 0.5;
+                        }
+                        onCol(Math.max(0.4, Math.abs(b.vx) * 1.5));
+                    } else if (b.x > rightWall - b.radius) {
+                        b.x = rightWall - b.radius;
+                        b.vx = -b.vx * 0.85;
+                        if (b.spinX) {
+                            b.vy -= b.spinX * 0.9;
+                            b.spinX *= 0.5;
+                        }
+                        onCol(Math.max(0.4, Math.abs(b.vx) * 1.5));
+                    }
+
+                    // Top & Bottom Cushion hit
+                    if (b.y < topWall + b.radius) {
+                        b.y = topWall + b.radius;
+                        b.vy = -b.vy * 0.85;
+                        if (b.spinX) {
+                            b.vx -= b.spinX * 0.9;
+                            b.spinX *= 0.5;
+                        }
+                        onCol(Math.max(0.4, Math.abs(b.vy) * 1.5));
+                    } else if (b.y > bottomWall - b.radius) {
+                        b.y = bottomWall - b.radius;
+                        b.vy = -b.vy * 0.85;
+                        if (b.spinX) {
+                            b.vx += b.spinX * 0.9;
+                            b.spinX *= 0.5;
+                        }
+                        onCol(Math.max(0.4, Math.abs(b.vy) * 1.5));
+                    }
+                }
+
+                // Match pockets
+                for (const pok of POCKETS) {
+                    const distP = Math.hypot(b.x - pok.x, b.y - pok.y);
+                    if (distP < POCKET_RADIUS - 1.2) {
+                        b.isPotted = true;
+                        b.vx = 0; b.vy = 0;
+                        b.spinX = 0; b.spinY = 0;
+                        onPot(b);
+                        break;
+                    }
+                }
+            }
+
+            // Dual ball-to-ball collisions
+            for (let i = 0; i < balls.length; i++) {
+                const b1 = balls[i];
+                if (b1.isPotted) continue;
+
+                for (let j = i + 1; j < balls.length; j++) {
+                    const b2 = balls[j];
+                    if (b2.isPotted) continue;
+
+                    const dx = b2.x - b1.x;
+                    const dy = b2.y - b1.y;
+                    const dist = Math.hypot(dx, dy);
+                    const minDist = b1.radius + b2.radius;
+
+                    if (dist < minDist) {
+                        const overlap = minDist - dist;
+                        const nx = dx / (dist || 1);
+                        const ny = dy / (dist || 1);
+
+                        // Position recovery offset
+                        b1.x -= nx * overlap * 0.51;
+                        b1.y -= ny * overlap * 0.51;
+                        b2.x += nx * overlap * 0.51;
+                        b2.y += ny * overlap * 0.51;
+
+                        const kx = b1.vx - b2.vx;
+                        const ky = b1.vy - b2.vy;
+                        const imp = nx * kx + ny * ky;
+
+                        if (imp > 0) {
+                            b1.vx -= nx * imp;
+                            b1.vy -= ny * imp;
+                            b2.vx += nx * imp;
+                            b2.vy += ny * imp;
+
+                            // Apply physical spin transfers
+                            if (b1.type === 'white' && b1.spinX) {
+                                b2.spinX = -(b1.spinX) * 0.35;
+                                b1.spinX *= 0.7;
+                            }
+                            if (b1.type === 'white' && b1.spinY) {
+                                b2.spinY = b1.spinY * 0.15;
+                            }
+                            onCol(Math.max(0.5, imp * 2.8));
+                        }
+                    }
+                }
+            }
+        }
+        return { updatedBalls: balls, hasMovement };
+    }
+
+    // AI thinking mechanics with angular error noise based on difficulty standard deviation
+    function getAIMove(difficulty, balls, targetType) {
+        const white = balls.find(b => b.type === 'white');
+        if (!white || white.isPotted) return null;
+
+        const targetGroup = balls.filter(b => {
+            if (b.isPotted || b.type === 'white') return false;
+            if (targetType === 'red') return b.type === 'red';
+            if (targetType === 'color') return b.type !== 'red';
+            return true;
+        });
+
+        const pool = targetGroup.length > 0 ? targetGroup : balls.filter(b => !b.isPotted && b.type !== 'white');
+        if (pool.length === 0) return null;
+
+        const choices = [];
+        for (const t of pool) {
+            for (const p of POCKETS) {
+                const tDist = Math.hypot(p.x - t.x, p.y - t.y);
+                if (tDist === 0) continue;
+
+                const dirX = (p.x - t.x) / tDist;
+                const dirY = (p.y - t.y) / tDist;
+
+                const aimX = t.x - dirX * (BALL_RADIUS * 2);
+                const aimY = t.y - dirY * (BALL_RADIUS * 2);
+
+                const caX = aimX - white.x;
+                const caY = aimY - white.y;
+                const caDist = Math.hypot(caX, caY);
+
+                const wtX = t.x - white.x;
+                const wtY = t.y - white.y;
+                const wtDist = Math.hypot(wtX, wtY);
+
+                if (wtDist === 0) continue;
+                const cutAngleCos = (wtX / wtDist) * dirX + (wtY / wtDist) * dirY;
+                if (cutAngleCos < 0.15) continue; // skip tough acute cuts
+
+                // Raycast check for blocks
+                let blocked = false;
+                for (const check of balls) {
+                    if (check.isPotted || check.id === white.id || check.id === t.id) continue;
+                    const bX = check.x - white.x;
+                    const bY = check.y - white.y;
+                    const len = (bX * caX + bY * caY) / (caDist * caDist || 1);
+                    const clampT = Math.max(0, Math.min(1, len));
+                    const projX = white.x + clampT * caX;
+                    const projY = white.y + clampT * caY;
+                    if (Math.hypot(check.x - projX, check.y - projY) < BALL_RADIUS * 1.8) {
+                        blocked = true;
+                        break;
+                    }
+                }
+
+                let scoreObj = 1000 - tDist * 0.5 - caDist * 0.3 + cutAngleCos * 200;
+                if (blocked) scoreObj -= 800;
+
+                choices.push({
+                    target: t,
+                    pocket: p,
+                    angle: Math.atan2(caY, caX),
+                    power: Math.min(Math.max((caDist + tDist) * 0.14, 15), 75),
+                    score: scoreObj
+                });
+            }
+        }
+
+        choices.sort((a, b) => b.score - a.score);
+        let chosen = choices[0] || { target: pool[0], angle: Math.atan2(pool[0].y - white.y, pool[0].x - white.x), power: 30 };
+
+        let sdError = 0.01;
+        let sdPower = 1.5;
+        if (difficulty === 'rookie') { sdError = 0.12; sdPower = 12; }
+        else if (difficulty === 'amateur') { sdError = 0.07; sdPower = 7; }
+        else if (difficulty === 'pro') { sdError = 0.04; sdPower = 4; }
+        else if (difficulty === 'elite') { sdError = 0.02; sdPower = 2.2; }
+
+        const noiseAngle = (Math.random() - 0.5) * 2 * sdError;
+        const noisePower = (Math.random() - 0.5) * 2 * sdPower;
+
+        return {
+            angle: chosen.angle + noiseAngle,
+            power: Math.min(Math.max(chosen.power + noisePower, 10), 100),
+            targetId: chosen.target.id
+        };
+    }
+
+    // MAIN ROOT REACT COMPONENT
+    function NavigationApp() {
+        const [screen, setScreen] = useState('auth'); // auth | lobby | boutique | leader | tournament | arena
+        const [profile, setProfile] = useState({
+            username: 'Joueur Anonyme',
+            avatar: 'chauffeur',
+            coins: 1500,
+            elo: 1000,
+            unlockedCues: ['classic'],
+            unlockedThemes: ['forest'],
+            selectedCueId: 'classic',
+            selectedThemeId: 'forest',
+            totalPlayed: 0,
+            totalWins: 0,
+            bracketLevel: 0
+        });
+
+        const [activeMatch, setActiveMatch] = useState({
+            mode: 'practice', // practice | ai | tournament
+            opponentId: null,
+            difficulty: 'amateur'
+        });
+
+        // Initialize state from localstorage
+        useEffect(() => {
+            const saved = localStorage.getItem('droppex_snooker_profile');
+            if (saved) {
+                try {
+                    const parsed = JSON.parse(saved);
+                    setProfile(prev => ({ ...prev, ...parsed }));
+                    setScreen('lobby');
+                } catch (e) {}
+            }
+        }, []);
+
+        const saveProfile = (updated) => {
+            setProfile(updated);
+            localStorage.setItem('droppex_snooker_profile', JSON.stringify(updated));
+        };
+
+        const handleAuthSubmit = (username, avatar) => {
+            const fresh = {
+                ...profile,
+                username: username || 'Champion Arena',
+                avatar: avatar,
+                unlockedCues: ['classic'],
+                unlockedThemes: ['forest'],
+                coins: 1200,
+                elo: 1100,
+                totalWins: 0,
+                totalPlayed: 0
+            };
+            saveProfile(fresh);
+            audio.playRewardChime();
+            setScreen('lobby');
+        };
+
+        const handlePurchaseCue = (cue) => {
+            if (profile.coins >= cue.price && !profile.unlockedCues.includes(cue.id)) {
+                const fresh = {
+                    ...profile,
+                    coins: profile.coins - cue.price,
+                    unlockedCues: [...profile.unlockedCues, cue.id],
+                    selectedCueId: cue.id
+                };
+                saveProfile(fresh);
+                audio.playRewardChime();
+            }
+        };
+
+        const handlePurchaseTheme = (theme) => {
+            if (profile.coins >= theme.price && !profile.unlockedThemes.includes(theme.id)) {
+                const fresh = {
+                    ...profile,
+                    coins: profile.coins - theme.price,
+                    unlockedThemes: [...profile.unlockedThemes, theme.id],
+                    selectedThemeId: theme.id
+                };
+                saveProfile(fresh);
+                audio.playRewardChime();
+            }
+        };
+
+        const handleSelectCue = (id) => {
+            saveProfile({ ...profile, selectedCueId: id });
+        };
+
+        const handleSelectTheme = (id) => {
+            saveProfile({ ...profile, selectedThemeId: id });
+        };
+
+        const startMatch = (mode, oppId = null, difficulty = 'amateur') => {
+            setActiveMatch({ mode, opponentId: oppId, difficulty });
+            audio.playWhipStrike(70);
+            setScreen('arena');
+        };
+
+        const finishMatch = (victory) => {
+            let winBonus = 0;
+            let eloDiff = 0;
+            
+            if (activeMatch.mode !== 'practice') {
+                winBonus = victory ? 150 : 25;
+                if (activeMatch.mode === 'tournament') {
+                    winBonus = victory ? 300 : 50;
+                }
+                eloDiff = victory ? 24 : -18;
+            }
+
+            const nextElo = Math.max(100, profile.elo + eloDiff);
+            const fresh = {
+                ...profile,
+                coins: profile.coins + winBonus,
+                elo: nextElo,
+                totalPlayed: profile.totalPlayed + 1,
+                totalWins: profile.totalWins + (victory ? 1 : 0),
+                bracketLevel: activeMatch.mode === 'tournament' && victory 
+                    ? Math.min(profile.bracketLevel + 1, OPPONENTS.length)
+                    : profile.bracketLevel
+            };
+            saveProfile(fresh);
+            setScreen('lobby');
+        };
+
+        return React.createElement('div', { className: "min-h-screen text-slate-100 flex flex-col relative bg-[#050505] overflow-y-auto" },
+            // Atmospheric headers
+            React.createElement('div', { className: "absolute top-0 inset-x-0 h-48 bg-gradient-to-b from-emerald-950/15 to-transparent pointer-events-none" }),
+
+            // Screen Dispatcher
+            screen === 'auth' && React.createElement(AuthScreenComponent, { onSubmit: handleAuthSubmit }),
+            screen === 'lobby' && React.createElement(LobbyScreenComponent, { profile, onScreen: setScreen, onStartMatch: startMatch }),
+            screen === 'boutique' && React.createElement(BoutiqueScreenComponent, { profile, purchaseCue: handlePurchaseCue, purchaseTheme: handlePurchaseTheme, selectCue: handleSelectCue, selectTheme: handleSelectTheme, onScreen: setScreen }),
+            screen === 'leader' && React.createElement(LeaderboardComponent, { profile, onScreen: setScreen }),
+            screen === 'tournament' && React.createElement(TournamentComponent, { profile, onScreen: setScreen, onStartMatch: startMatch }),
+            screen === 'arena' && React.createElement(ArenaComponent, { activeMatch, profile, onGameOver: finishMatch, onExit: () => setScreen('lobby') })
+        );
+    }
+
+    // AUTH / LOGIN SCREEN
+    function AuthScreenComponent({ onSubmit }) {
+        const [name, setName] = useState('');
+        const [selectedAvatar, setSelectedAvatar] = useState('chauffeur');
+
+        return React.createElement('div', { className: "flex-1 flex items-center justify-center p-4 min-h-screen relative z-10" },
+            React.createElement('div', { className: "w-full max-w-md bg-slate-950/80 border border-emerald-500/10 rounded-2xl p-6 md:p-8 shadow-2xl backdrop-blur-xl relative space-y-6" },
+                React.createElement('div', { className: "text-center space-y-2" },
+                    React.createElement('span', { className: "text-[10px] tracking-[0.25em] font-black text-[#c5a059] uppercase block animate-pulse" }, "DROPPEX ARENA CHALLENGE"),
+                    React.createElement('h1', { className: "text-2xl md:text-3xl font-black text-white uppercase tracking-wider" }, "SNOOKER CHAMPIONSHIP"),
+                    React.createElement('p', { className: "text-xs text-slate-400" }, "Rejoignez l'arène des combattants et défiez les maîtres du tapis vert.")
+                ),
+
+                React.createElement('div', { className: "space-y-4" },
+                    React.createElement('label', { className: "block text-xs font-mono uppercase text-emerald-400" }, "NICKNAME DU COMBATTANT :"),
+                    React.createElement('input', {
+                        type: "text",
+                        maxLength: 18,
+                        placeholder: "e.g. Master Cue",
+                        value: name,
+                        onChange: (e) => setName(e.target.value),
+                        className: "w-full bg-black/60 border border-slate-800 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-[#c5a059] transition-all font-sans"
+                    })
+                ),
+
+                React.createElement('div', { className: "space-y-3" },
+                    React.createElement('label', { className: "block text-xs font-mono uppercase text-[#c5a059]" }, "CHOISISSEZ VOTRE INSPIRATION VISUELLE :"),
+                    React.createElement('div', { className: "grid grid-cols-5 gap-2" },
+                        OPPONENTS.map((opp) => {
+                            const isSel = selectedAvatar === opp.id;
+                            return React.createElement('button', {
+                                key: opp.id,
+                                onClick: () => {
+                                    setSelectedAvatar(opp.id);
+                                    audio.playCollision(0.6);
+                                },
+                                className: `aspect-square rounded-xl border flex flex-col items-center justify-center p-1 font-mono text-[9px] uppercase tracking-wide transition-all ${
+                                    isSel ? 'bg-emerald-500/20 border-emerald-400 text-white scale-105' : 'bg-black/50 border-slate-800 text-slate-400 hover:border-slate-600'
+                                }`
+                            },
+                                React.createElement('span', { className: "text-lg mb-1" }, opp.id === 'chauffeur' ? '🤵' : opp.id === 'chef' ? '👨‍🍳' : opp.id === 'mecanicien' ? '🔧' : opp.id === 'militaire' ? '🩻' : '🇮🇹'),
+                                React.createElement('span', { className: "text-[7px] truncate max-w-full" }, opp.name.split(' ')[1] || opp.name)
+                            );
+                        })
+                    ),
+                    React.createElement('p', { className: "text-[10px] text-slate-500 text-center leading-relaxed h-5 text-emerald-400 italic" },
+                        selectedAvatar === 'chauffeur' ? '"Costume noir impeccable, alignement millimétré."' :
+                        selectedAvatar === 'chef' ? '"Le coup sec comme un couperet de boucher."' :
+                        selectedAvatar === 'mecanicien' ? '"De la graisse sur la queue de billard, précision brute."' :
+                        selectedAvatar === 'militaire' ? '"Calculs balistiques tactiques, aucune pitié."' :
+                        '"Un effet coupé chantant, spectaculaire et théâtral."'
+                    )
+                ),
+
+                React.createElement('button', {
+                    onClick: () => onSubmit(name, selectedAvatar),
+                    className: "w-full bg-gradient-to-r from-emerald-500 via-emerald-600 to-emerald-700 hover:from-emerald-400 hover:to-emerald-500 text-black font-extrabold uppercase py-3 rounded-xl shadow-xl hover:shadow-emerald-500/20 transition-all text-xs tracking-widest font-mono"
+                }, "ENTRER DANS L'ARÈNE")
+            )
+        );
+    }
+
+    // LOBBY / DASHBOARD SCREEN
+    function LobbyScreenComponent({ profile, onScreen, onStartMatch }) {
+        return React.createElement('div', { className: "flex-1 flex flex-col max-w-5xl w-full mx-auto p-4 md:p-6 space-y-6 relative z-10" },
+            // Header stats
+            React.createElement('div', { className: "flex flex-col sm:flex-row items-center justify-between gap-4 bg-slate-950/60 p-5 rounded-2xl border border-white/5 shadow-xl backdrop-blur-md" },
+                React.createElement('div', { className: "flex items-center gap-3.5" },
+                    React.createElement('div', { className: "w-12 h-12 rounded-full bg-[#1e3a24] border border-[#ebd296] flex items-center justify-center text-xl shadow-inner" },
+                        profile.avatar === 'chauffeur' ? '🤵' : profile.avatar === 'chef' ? '👨‍🍳' : profile.avatar === 'mecanicien' ? '🔧' : profile.avatar === 'militaire' ? '🩻' : '🇮🇹'
+                    ),
+                    React.createElement('div', { className: "text-left" },
+                        React.createElement('h3', { className: "text-base font-black text-white" }, profile.username),
+                        React.createElement('div', { className: "flex items-center gap-2 font-mono text-[10px] text-slate-400 mt-0.5" },
+                            React.createElement('span', { className: "text-emerald-400 font-bold" }, "ELO: ", profile.elo),
+                            React.createElement('span', { className: "text-[8px] uppercase tracking-wider bg-[#ebd296]/10 text-[#ebd296] px-1.5 py-0.5 rounded" }, "STREAK : " + profile.totalWins)
+                        )
+                    )
+                ),
+                React.createElement('div', { className: "flex items-center gap-3" },
+                    React.createElement('div', { className: "bg-black/40 border border-white/5 rounded-xl px-4 py-2 flex items-center gap-2" },
+                        React.createElement('span', { className: "text-xs font-mono text-[#c5a059]" }, "COINS:"),
+                        React.createElement('span', { className: "text-sm font-bold text-white font-mono" }, profile.coins, " 🪙")
+                    ),
+                    React.createElement('button', {
+                        onClick: () => {
+                            audio.playCollision(0.8);
+                            onScreen('boutique');
+                        },
+                        className: "bg-[#c5a059] hover:bg-yellow-500 text-black font-extrabold text-[10px] font-mono tracking-wider uppercase px-4 py-2.5 rounded-xl transition-all"
+                    }, "BOUTIQUE")
+                )
+            ),
+
+            // Quick selections
+            React.createElement('div', { className: "grid grid-cols-1 md:grid-cols-3 gap-6" },
+                // Main VS Bot card
+                React.createElement('div', { className: "bg-slate-950/60 p-5 rounded-2xl border border-emerald-500/10 flex flex-col justify-between space-y-4" },
+                    React.createElement('div', { className: "space-y-2" },
+                        React.createElement('div', { className: "text-[10px] font-mono tracking-widest text-emerald-400 uppercase font-bold" }, "DÉFI HISTORIQUE"),
+                        React.createElement('h4', { className: "text-lg font-black text-white uppercase" }, "DUEL CONTRE L'ORDINATEUR"),
+                        React.createElement('p', { className: "text-xs text-slate-400 leading-relaxed" }, "Mesurez votre précision face aux 5 génies de l\'arène. Récoltez des pièces à chaque victoire.")
+                    ),
+                    React.createElement('div', { className: "flex flex-col gap-2 mt-4" },
+                        React.createElement('button', {
+                            onClick: () => onStartMatch('ai', 'mecanicien', 'amateur'),
+                            className: "w-full bg-emerald-500/10 hover:bg-emerald-500/[0.18] border border-emerald-400/20 text-emerald-400 font-mono text-xs py-2.5 rounded-xl transition-all"
+                        }, "Lancer un Duel Amateur (100 🪙)"),
+                        React.createElement('button', {
+                            onClick: () => {
+                                audio.playCollision(0.8);
+                                onScreen('tournament');
+                            },
+                            className: "w-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-black font-extrabold font-mono text-xs py-3 rounded-xl shadow-lg transition-all"
+                        }, "TOURNOI DROPPEX ARENA")
+                    )
+                ),
+
+                // Practice card
+                React.createElement('div', { className: "bg-slate-950/60 p-5 rounded-2xl border border-white/5 flex flex-col justify-between space-y-4" },
+                    React.createElement('div', { className: "space-y-2" },
+                        React.createElement('div', { className: "text-[10px] font-mono tracking-widest text-[#ebd296] uppercase font-bold" }, "ENTRAÎNEMENT LIBRE"),
+                        React.createElement('h4', { className: "text-lg font-black text-white uppercase" }, "SALLE DE PRATIQUE"),
+                        React.createElement('p', { className: "text-xs text-slate-400 leading-relaxed" }, "Idéal pour affûter vos trajectoires d\'effet coulé, massé ou rétro sans aucune pénalité.")
+                    ),
+                    React.createElement('button', {
+                        onClick: () => startMatch('practice'),
+                        className: "w-full bg-slate-800 hover:bg-slate-700 text-white font-mono text-xs py-3 rounded-xl transition-all"
+                    }, "Entrer sur le Tapis")
+                ),
+
+                // Stats Dashboard Block
+                React.createElement('div', { className: "bg-slate-950/60 p-5 rounded-2xl border border-white/5 flex flex-col justify-between space-y-4" },
+                    React.createElement('div', { className: "space-y-2" },
+                        React.createElement('div', { className: "text-[10px] font-mono tracking-widest text-slate-400 uppercase font-bold" }, "TABLEAU DES HEURES"),
+                        React.createElement('h4', { className: "text-lg font-black text-white uppercase" }, "VOS PERFORMANCES"),
+                        React.createElement('div', { className: "grid grid-cols-2 gap-2 mt-2 font-mono text-[11px]" },
+                            React.createElement('div', { className: "bg-black/30 p-2 rounded-lg" },
+                                React.createElement('span', { className: "block text-slate-500 uppercase text-[9px]" }, "Matchs :"),
+                                React.createElement('span', { className: "text-white font-bold" }, profile.totalPlayed)
+                            ),
+                            React.createElement('div', { className: "bg-black/30 p-2 rounded-lg" },
+                                React.createElement('span', { className: "block text-slate-500 uppercase text-[9px]" }, "Victoires :"),
+                                React.createElement('span', { className: "text-emerald-400 font-bold" }, profile.totalWins)
+                            )
+                        )
+                    ),
+                    React.createElement('button', {
+                        onClick: () => {
+                            audio.playCollision(0.8);
+                            onScreen('leader');
+                        },
+                        className: "w-full bg-slate-900 hover:bg-slate-800 text-slate-300 font-mono text-xs py-3 rounded-xl border border-white/5 transition-all"
+                    }, "Classement Mondial")
+                )
+            ),
+
+            // Daily contracts block
+            React.createElement('div', { className: "bg-slate-950/40 p-4 rounded-xl border border-white/5" },
+                React.createElement('h5', { className: "text-sm font-extrabold uppercase tracking-wider text-slate-300 mb-2 font-mono" }, "📜 CONTRATS QUOTIDIENS DES COMBATTANTS"),
+                React.createElement('div', { className: "space-y-2" },
+                    React.createElement('div', { className: "bg-black/50 p-3 rounded-lg flex items-center justify-between text-xs" },
+                        React.createElement('div', { className: "text-left" },
+                            React.createElement('p', { className: "text-white font-semibold font-sans" }, "Sinuez avec l'Italien"),
+                            React.createElement('p', { className: "text-[10px] text-slate-400" }, "Rentrer 5 billes de snooker avec l'effet de rotation réglé à plus de 40%")
+                        ),
+                        React.createElement('span', { className: "text-[#c5a059] font-mono font-bold" }, "+ 100 🪙")
+                    ),
+                    React.createElement('div', { className: "bg-black/50 p-3 rounded-lg flex items-center justify-between text-xs" },
+                        React.createElement('div', { className: "text-left" },
+                            React.createElement('p', { className: "text-white font-semibold font-sans" }, "Discipline du Militaire"),
+                            React.createElement('p', { className: "text-[10px] text-slate-400" }, "Terminer un match de snooker en faisant moins de 2 fautes")
+                        ),
+                        React.createElement('span', { className: "text-[#c5a059] font-mono font-bold" }, "+ 250 🪙")
+                    )
+                )
+            )
+        );
+    }
+
+    // SHOP / BOUTIQUE COMPONENT
+    function BoutiqueScreenComponent({ profile, purchaseCue, purchaseTheme, selectCue, selectTheme, onScreen }) {
+        const [activeTab, setActiveTab] = useState('cues'); // cues | themes
+
+        return React.createElement('div', { className: "flex-1 flex flex-col max-w-5xl w-full mx-auto p-4 md:p-6 space-y-6 relative z-10 text-left" },
+            // Top Nav back button
+            React.createElement('div', { className: "flex items-center justify-between pointer-events-auto" },
+                React.createElement('button', {
+                    onClick: () => {
+                        audio.playCollision(0.8);
+                        onScreen('lobby');
+                    },
+                    className: "flex items-center gap-1.5 text-xs text-emerald-400 hover:text-emerald-300 font-mono uppercase bg-slate-950/80 px-4 py-2.5 rounded-xl border border-white/5"
+                }, "◀ Retour au Hall"),
+                React.createElement('div', { className: "bg-black/40 border border-white/5 rounded-xl px-4 py-2 flex items-center gap-2 font-mono text-xs" },
+                    React.createElement('span', { className: "text-slate-400" }, "SOLDE :"),
+                    React.createElement('span', { className: "text-white font-bold" }, profile.coins, " 🪙")
+                )
+            ),
+
+            React.createElement('div', { className: "space-y-2" },
+                React.createElement('h2', { className: "text-2xl font-black text-white uppercase tracking-wider font-sans" }, "LA BOUTIQUE DE L'ARÈNE"),
+                React.createElement('p', { className: "text-xs text-slate-400" }, "Débloquez les meilleurs attributs de combat pour dompter les trajectoires.")
+            ),
+
+            // Tab toggles
+            React.createElement('div', { className: "flex bg-slate-950/80 p-1 rounded-xl border border-white/5 max-w-xs" },
+                React.createElement('button', {
+                    onClick: () => setActiveTab('cues'),
+                    className: `flex-1 py-2 rounded-lg font-mono text-xs uppercase transition-all ${activeTab === 'cues' ? 'bg-[#c5a059] text-black font-extrabold' : 'text-slate-400 hover:text-white'}`
+                }, "Queues de Snooker"),
+                React.createElement('button', {
+                    onClick: () => setActiveTab('themes'),
+                    className: `flex-1 py-2 rounded-lg font-mono text-xs uppercase transition-all ${activeTab === 'themes' ? 'bg-[#c5a059] text-black font-extrabold' : 'text-slate-400 hover:text-white'}`
+                }, "Thèmes du tapis")
+            ),
+
+            // Item display grid
+            activeTab === 'cues' && React.createElement('div', { className: "grid grid-cols-1 md:grid-cols-2 gap-6" },
+                SHOP_CUES.map((cue) => {
+                    const isUnlocked = profile.unlockedCues.includes(cue.id);
+                    const isEquipped = profile.selectedCueId === cue.id;
+                    return React.createElement('div', { key: cue.id, className: "bg-slate-950/60 p-5 rounded-2xl border border-white/5 flex flex-col justify-between space-y-4" },
+                        React.createElement('div', { className: "space-y-3" },
+                            React.createElement('div', { className: "flex items-center justify-between" },
+                                React.createElement('h4', { className: "text-base font-bold text-white" }, cue.name),
+                                React.createElement('div', { className: "flex gap-1" },
+                                    React.createElement('div', { className: "w-3 h-10 rounded-full", style: { backgroundColor: cue.colorHex } }),
+                                    React.createElement('div', { className: "w-3 h-10 rounded-full", style: { backgroundColor: cue.secondaryHex } })
+                                )
+                            ),
+                            // Attributes progress lines
+                            React.createElement('div', { className: "space-y-1.5 font-mono text-[10px]" },
+                                React.createElement('div', { className: "flex justify-between" },
+                                    React.createElement('span', { className: "text-slate-500" }, "PUISSANCE"),
+                                    React.createElement('span', { className: "text-white" }, cue.power, "%")
+                                ),
+                                React.createElement('div', { className: "w-full h-1 bg-black rounded-full overflow-hidden" },
+                                    React.createElement('div', { className: "h-full bg-[#ebd296]", style: { width: `${cue.power}%` } })
+                                ),
+                                React.createElement('div', { className: "flex justify-between mt-1" },
+                                    React.createElement('span', { className: "text-slate-500" }, "EFFECT DE ROTATION"),
+                                    React.createElement('span', { className: "text-white" }, cue.spin, "%")
+                                ),
+                                React.createElement('div', { className: "w-full h-1 bg-black rounded-full overflow-hidden" },
+                                    React.createElement('div', { className: "h-full bg-emerald-400", style: { width: `${cue.spin}%` } })
+                                )
+                            )
+                        ),
+                        React.createElement('div', { className: "pt-2 flex items-center justify-between gap-3" },
+                            isUnlocked 
+                                ? React.createElement('button', {
+                                    onClick: () => selectCue(cue.id),
+                                    disabled: isEquipped,
+                                    className: `flex-1 py-2 rounded-xl font-mono text-xs uppercase ${
+                                        isEquipped ? 'bg-emerald-500/10 border border-emerald-400/20 text-emerald-400 font-bold' : 'bg-slate-800 hover:bg-slate-700 text-white'
+                                    }`
+                                }, isEquipped ? 'Équipé ✓' : 'Équiper')
+                                : React.createElement('button', {
+                                    onClick: () => purchaseCue(cue),
+                                    disabled: profile.coins < cue.price,
+                                    className: `flex-1 py-2.5 rounded-xl font-mono text-xs uppercase flex items-center justify-center gap-1.5 ${
+                                        profile.coins >= cue.price ? 'bg-[#c5a059] hover:bg-yellow-500 text-black font-extrabold' : 'bg-slate-900 text-slate-500 cursor-not-allowed border border-white/5'
+                                    }`
+                                }, "Acheter : ", cue.price, " 🪙")
+                        )
+                    );
+                })
+            ),
+
+            activeTab === 'themes' && React.createElement('div', { className: "grid grid-cols-1 md:grid-cols-2 gap-6" },
+                CLOTH_THEMES.map((th) => {
+                    const isUnlocked = profile.unlockedThemes.includes(th.id);
+                    const isEquipped = profile.selectedThemeId === th.id;
+                    return React.createElement('div', { key: th.id, className: "bg-slate-950/60 p-5 rounded-2xl border border-white/5 flex flex-col justify-between space-y-4" },
+                        React.createElement('div', { className: "space-y-3" },
+                            React.createElement('div', { className: "flex items-center justify-between" },
+                                React.createElement('h4', { className: "text-base font-bold text-white font-sans" }, th.name),
+                                React.createElement('div', { className: "w-8 h-8 rounded-full border border-white/20 shadow-md", style: { backgroundColor: th.clothColor } })
+                            ),
+                            React.createElement('p', { className: "text-xs text-slate-400 leading-relaxed font-mono" }, 
+                                "Glow de viser : ", React.createElement('span', { style: { color: th.glow } }, th.glow)
+                            )
+                        ),
+                        React.createElement('div', { className: "pt-2 flex items-center justify-between gap-3" },
+                            isUnlocked 
+                                ? React.createElement('button', {
+                                    onClick: () => selectTheme(th.id),
+                                    disabled: isEquipped,
+                                    className: `flex-1 py-2 rounded-xl font-mono text-xs uppercase ${
+                                        isEquipped ? 'bg-emerald-500/10 border border-emerald-400/20 text-emerald-400 font-bold' : 'bg-slate-800 hover:bg-slate-700 text-white'
+                                    }`
+                                }, isEquipped ? 'Bordé ✓' : 'Sélectionner')
+                                : React.createElement('button', {
+                                    onClick: () => purchaseTheme(th),
+                                    disabled: profile.coins < th.price,
+                                    className: `flex-1 py-2.5 rounded-xl font-mono text-xs uppercase flex items-center justify-center gap-1.5 ${
+                                        profile.coins >= th.price ? 'bg-[#c5a059] hover:bg-yellow-500 text-black font-extrabold' : 'bg-slate-900 text-slate-500 cursor-not-allowed border border-white/5'
+                                    }`
+                                }, "Acheter : ", th.price, " 🪙")
+                        )
+                    );
+                })
+            )
+        );
+    }
+
+    // LEADERBOARD SCREEN
+    function LeaderboardComponent({ profile, onScreen }) {
+        return React.createElement('div', { className: "flex-1 flex flex-col max-w-xl w-full mx-auto p-4 md:p-6 space-y-6 relative z-10 text-left" },
+            React.createElement('button', {
+                onClick: () => {
+                    audio.playCollision(0.8);
+                    onScreen('lobby');
+                },
+                className: "self-start flex items-center gap-1 text-xs text-emerald-400 hover:text-emerald-300 font-mono uppercase bg-slate-950/80 px-4 py-2.5 rounded-xl border border-white/5"
+            }, "◀ Retour"),
+
+            React.createElement('div', { className: "space-y-1 bg-slate-950/80 p-5 rounded-2xl border border-white/5 shadow-2xl space-y-4" },
+                React.createElement('div', { className: "text-center space-y-1" },
+                    React.createElement('h3', { className: "text-xl font-black text-white uppercase tracking-wider" }, "CLASSEMENT MONDIAL SNOOKER"),
+                    React.createElement('p', { className: "text-[10px] uppercase font-mono tracking-widest text-[#ebd296]" }, "Saison Active Juin 2026")
+                ),
+
+                React.createElement('div', { className: "space-y-1.5 font-mono text-xs" },
+                    [
+                        { rank: 1, name: 'L\'Italien 🇮🇹', elo: 2450, badge: 'Légende' },
+                        { rank: 2, name: 'Le Militaire 🩻', elo: 2100, badge: 'Élite' },
+                        { rank: 3, name: 'Le Mécanicien 🔧', elo: 1850, badge: 'Pro' },
+                        { rank: 4, name: 'Le Chef Cuisinier 👨‍🍳', elo: 1400, badge: 'Expert' },
+                        { rank: 5, name: profile.username + ' (Vous)', elo: profile.elo, badge: 'Aspirant', isUser: true },
+                        { rank: 6, name: 'Le Chauffeur 🤵', elo: 1100, badge: 'Rookie' }
+                    ].map((user) => React.createElement('div', {
+                        key: user.rank,
+                        className: `p-3 rounded-xl flex items-center justify-between border ${
+                            user.isUser ? 'bg-emerald-500/15 border-emerald-400/30' : 'bg-black/30 border-white/5'
+                        }`
+                    },
+                        React.createElement('div', { className: "flex items-center gap-2.5" },
+                            React.createElement('span', { className: `font-bold ${user.rank <= 3 ? 'text-[#ebd296]' : 'text-slate-400'}` }, "#" + user.rank),
+                            React.createElement('span', { className: user.isUser ? 'font-bold text-white' : 'text-slate-300' }, user.name)
+                        ),
+                        React.createElement('div', { className: "flex items-center gap-2" },
+                            React.createElement('span', { className: "text-[9px] bg-white/5 px-2 py-0.5 rounded text-slate-400 uppercase font-bold" }, user.badge),
+                            React.createElement('span', { className: "font-extrabold text-[#c5a059]" }, user.elo, " ELO")
+                        )
+                    ))
+                )
+            )
+        );
+    }
+
+    // TOURNAMENT LADDER COMPONENT
+    function TournamentComponent({ profile, onScreen, onStartMatch }) {
+        return React.createElement('div', { className: "flex-1 flex flex-col max-w-2xl w-full mx-auto p-4 md:p-6 space-y-6 relative z-10 text-left" },
+            React.createElement('button', {
+                onClick: () => {
+                    audio.playCollision(0.8);
+                    onScreen('lobby');
+                },
+                className: "self-start flex items-center gap-1 text-xs text-emerald-400 hover:text-emerald-300 font-mono uppercase bg-slate-950/80 px-4 py-2.5 rounded-xl border border-white/5"
+            }, "◀ Retour"),
+
+            React.createElement('div', { className: "space-y-2 text-center" },
+                React.createElement('span', { className: "text-[10px] font-mono tracking-widest text-[#ebd296] uppercase font-bold" }, "CHAMPIONNAT LÉGENDAIRE"),
+                React.createElement('h2', { className: "text-2xl font-black text-white uppercase tracking-wider font-sans" }, "ARBRE DE COMBAT DROPPEX"),
+                React.createElement('p', { className: "text-xs text-slate-400" }, "Affrontez chaque combattant dans l'ordre pour gravir la pyramide du snooker.")
+            ),
+
+            React.createElement('div', { className: "space-y-3 font-sans" },
+                OPPONENTS.map((opp, idx) => {
+                    const isPassed = profile.bracketLevel > idx;
+                    const isCurrent = profile.bracketLevel === idx;
+                    const isLocked = profile.bracketLevel < idx;
+
+                    return React.createElement('div', {
+                        key: opp.id,
+                        className: `p-5 rounded-2xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                            isCurrent ? 'bg-gradient-to-r from-emerald-950/40 via-[#0a2f18]/30 to-black border-emerald-500/20 shadow-xl' :
+                            isPassed ? 'bg-black/30 border-slate-900 opacity-60' : 'bg-black/20 border-white/5 opacity-50'
+                        }`
+                    },
+                        React.createElement('div', { className: "flex items-start gap-4" },
+                            React.createElement('span', { className: "text-3xl mt-1 block" }, opp.id === 'chauffeur' ? '🤵' : opp.id === 'chef' ? '👨‍🍳' : opp.id === 'mecanicien' ? '🔧' : opp.id === 'militaire' ? '🩻' : '🇮🇹'),
+                            React.createElement('div', { className: "text-left space-y-1" },
+                                React.createElement('div', { className: "flex items-center gap-2" },
+                                    React.createElement('h4', { className: "font-black text-sm uppercase text-white" }, opp.name),
+                                    React.createElement('span', { className: "text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-[#c5a059]/10 text-[#c5a059]" }, opp.difficulty)
+                                ),
+                                React.createElement('p', { className: "text-xs text-slate-400 font-mono italic" }, `"${opp.quote}"`),
+                                React.createElement('p', { className: "text-[10px] text-slate-500 max-w-md font-sans" }, opp.desc)
+                            )
+                        ),
+                        React.createElement('div', { className: "flex sm:flex-col items-end gap-2" },
+                            isPassed && React.createElement('span', { className: "text-emerald-400 font-bold font-mono text-xs bg-emerald-500/10 px-3 py-1 rounded-lg" }, "VAINCU ✓"),
+                            isLocked && React.createElement('span', { className: "text-slate-500 font-bold font-mono text-xs bg-[#0d0d0d] px-3 py-1 rounded-lg border border-white/5" }, "CADENASSÉ 🔒"),
+                            isCurrent && React.createElement('button', {
+                                onClick: () => onStartMatch('tournament', opp.id, opp.difficulty),
+                                className: "bg-[#ebd296] hover:bg-yellow-400 text-black font-extrabold font-mono text-xs px-5 py-2.5 rounded-xl transition-all uppercase tracking-wider shadow-lg"
+                            }, "DÉFIER DUEL")
+                        )
+                    );
+                })
+            )
+        );
+    }
+
+    // GAMEPLAY COMPONENT (CANVAS ARENA)
+    function ArenaComponent({ activeMatch, profile, onGameOver, onExit }) {
+        // Find match opponent detail
+        const oppDetail = OPPONENTS.find(o => o.id === activeMatch.opponentId) || OPPONENTS[0];
+        const activeTheme = CLOTH_THEMES.find(t => t.id === profile.selectedThemeId) || CLOTH_THEMES[0];
+        const activeCue = SHOP_CUES.find(c => c.id === profile.selectedCueId) || SHOP_CUES[0];
+
+        const [gameState, setGameState] = useState('aiming'); // aiming | rolling | over
+        const [balls, setBalls] = useState([]);
+        const ballsRef = useRef([]);
+
+        const [scores, setScores] = useState({ p1: 0, p2: 0 });
+        const [activePlayer, setActivePlayer] = useState('p1');
+        const [foulMessage, setFoulMessage] = useState(null);
+        const [currentBreak, setCurrentBreak] = useState(0);
+        const [shotHistory, setShotHistory] = useState(["Match initié !", "Blanc en zone de départ. Ajustez l'angle."]);
+
+        const [cueAngle, setCueAngle] = useState(0); // Angle of cue stick
+        const [cuePower, setCuePower] = useState(35); // Strength percent
+        const [spinX, setSpinX] = useState(0); // Sidespin
+        const [spinY, setSpinY] = useState(0); // Vertical topspin/retro
+
+        const [isPlacingCueBall, setIsPlacingCueBall] = useState(false);
+        const [targetType, setTargetType] = useState('red'); // red | color | any
+
+        const canvasRef = useRef(null);
+        const containerRef = useRef(null);
+
+        // Keep ballsRef up to speed
+        useEffect(() => {
+            ballsRef.current = balls;
+        }, [balls]);
+
+        // Init table balls
+        useEffect(() => {
+            const list = initSnookerBalls();
+            setBalls(list);
+            setScores({ p1: 0, p2: 0 });
+            setActivePlayer('p1');
+            setFoulMessage(null);
+            setCurrentBreak(0);
+            setTargetType('red');
+            setShotHistory(["Match initié !", "Blanc en zone de départ. Ajustez l'angle."]);
+        }, [activeMatch]);
+
+        // Cue swing pull-back animation distances
+        const [cueBackDistance, setCueBackDistance] = useState(0);
+
+        // Handle computer shot triggers
+        useEffect(() => {
+            if (activeMatch.mode === 'practice' || activePlayer === 'p1' || gameState !== 'aiming') return;
+
+            // Delayed thinking response
+            const timer = setTimeout(() => {
+                const decision = getAIMove(activeMatch.difficulty, ballsRef.current, targetType);
+                if (!decision) {
+                    // Safety pass
+                    changeTurn(activePlayer === 'p1' ? 'p2' : 'p1');
+                    return;
+                }
+
+                setCueAngle(decision.angle);
+                setCuePower(decision.power);
+
+                let stepsNum = 0;
+                const animStrike = setInterval(() => {
+                    if (stepsNum < 10) {
+                        setCueBackDistance(v => Math.min(v + 3, decision.power * 0.4));
+                    } else {
+                        setCueBackDistance(0);
+                        executeCueStrike(decision.angle, decision.power);
+                        clearInterval(animStrike);
+                    }
+                    stepsNum++;
+                }, 40);
+
+            }, 2000);
+
+            return () => clearTimeout(timer);
+        }, [activePlayer, gameState]);
+
+        // CORE GAMEPLAY RENDER & LOOP PHYSICS
+        useEffect(() => {
+            let animId;
+            let potteds = [];
+
+            const loop = () => {
+                const activeBalls = ballsRef.current || [];
+
+                if (gameState === 'rolling') {
+                    // Update physics steps
+                    const { updatedBalls, hasMovement } = updatePhysics(
+                        activeBalls,
+                        (str) => audio.playCollision(str),
+                        (potBall) => {
+                            audio.playSunk();
+                            potteds.push(potBall);
+                        },
+                        1.0
+                    );
+
+                    ballsRef.current = updatedBalls;
+
+                    if (!hasMovement) {
+                        setBalls([...ballsRef.current]);
+                        setGameState('aiming');
+                        resolveTurnPottedBalls(potteds);
+                        potteds = [];
+                    }
+                }
+
+                // Call draw methods
+                const c = canvasRef.current;
+                if (c) {
+                    const ctx = c.getContext('2d');
+                    if (ctx) {
+                        drawTable(ctx);
+                    }
+                }
+
+                animId = requestAnimationFrame(loop);
+            };
+
+            animId = requestAnimationFrame(loop);
+            return () => cancelAnimationFrame(animId);
+        }, [gameState, cueAngle, cuePower, cueBackDistance, activePlayer, targetType]);
+
+        // Cue action launcher
+        const executeCueStrike = (angle, power) => {
+            if (gameState !== 'aiming') return;
+
+            const activeBalls = [...ballsRef.current];
+            const whiteBall = activeBalls.find(b => b.type === 'white');
+
+            if (!whiteBall || whiteBall.isPotted) return;
+
+            audio.playWhipStrike(power);
+
+            // Compute velocities
+            const speedFact = power * 0.17;
+            whiteBall.vx = Math.cos(angle) * speedFact;
+            whiteBall.vy = Math.sin(angle) * speedFact;
+
+            // Apply spin matrices
+            whiteBall.spinX = spinX * 2.0;
+            whiteBall.spinY = spinY * 2.5;
+
+            // Decouple sliders
+            setSpinX(0);
+            setSpinY(0);
+
+            setGameState('rolling');
+            setShotHistory(prev => [...prev, `Tir orchestré de ${activePlayer === 'p1' ? 'Vous' : oppDetail.name} à ${Math.floor(power)}%`]);
+        };
+
+        const resolveTurnPottedBalls = (pottedThisTurn) => {
+            let currentBalls = [...ballsRef.current];
+            let gain = 0;
+            let whiteSunk = pottedThisTurn.some(b => b.type === 'white');
+            let redsSunk = pottedThisTurn.filter(b => b.type === 'red');
+            let colorsSunk = pottedThisTurn.filter(b => b.type !== 'white' && b.type !== 'red');
+
+            if (whiteSunk) {
+                audio.playFoulBuzzer();
+                setFoulMessage("Blanche empochée ! Penalty Faute ! (4 points relevés)");
+                setShotHistory(prev => [...prev, "❌ FAUTE : Blanche empochée."]);
+                adjustPoints(activePlayer === 'p1' ? 'p2' : 'p1', 4);
+                
+                // Reposition white in "D" zone
+                const whiteIdx = currentBalls.findIndex(b => b.type === 'white');
+                if (whiteIdx !== -1) {
+                    currentBalls[whiteIdx].isPotted = false;
+                    currentBalls[whiteIdx].x = 160;
+                    currentBalls[whiteIdx].y = 200;
+                    currentBalls[whiteIdx].vx = 0;
+                    currentBalls[whiteIdx].vy = 0;
+                }
+                changeTurn(activePlayer === 'p1' ? 'p2' : 'p1');
+                setBalls(currentBalls);
+                return;
+            }
+
+            if (pottedThisTurn.length === 0) {
+                // Coup manqué
+                changeTurn(activePlayer === 'p1' ? 'p2' : 'p1');
+                return;
+            }
+
+            // Regular Sunk Ball matching standard constraints
+            let firstPotted = pottedThisTurn[0];
+            let matchFoul = false;
+
+            if (targetType === 'red') {
+                if (firstPotted.type !== 'red') {
+                    matchFoul = true;
+                    setFoulMessage(`Faute de cible ! Attentat de viser Rouge mais empoché ${firstPotted.type.toUpperCase()}`);
+                    adjustPoints(activePlayer === 'p1' ? 'p2' : 'p1', Math.max(4, firstPotted.points));
+                } else {
+                    // Valid Reds Sunk
+                    gain += pottedThisTurn.filter(b => b.type === 'red').length;
+                    setTargetType('color');
+                }
+            } else if (targetType === 'color') {
+                if (firstPotted.type === 'red') {
+                    matchFoul = true;
+                    setFoulMessage("Faute de cible ! Attentat de viser Couleur.");
+                    adjustPoints(activePlayer === 'p1' ? 'p2' : 'p1', 4);
+                } else {
+                    gain += firstPotted.points;
+                    setTargetType('red');
+                    // Respawn colors on original color spots if reds still remain
+                    const hasRedsLeft = currentBalls.some(b => b.type === 'red' && !b.isPotted);
+                    if (hasRedsLeft) {
+                        pottedThisTurn.forEach(cb => {
+                            if (cb.type !== 'red') {
+                                const ballToRespawn = currentBalls.find(b => b.id === cb.id);
+                                if (ballToRespawn) {
+                                    ballToRespawn.isPotted = false;
+                                    ballToRespawn.x = cb.spawnX;
+                                    ballToRespawn.y = cb.spawnY;
+                                    ballToRespawn.vx = 0;
+                                    ballToRespawn.vy = 0;
+                                }
+                            }
+                        });
+                    }
+                }
+            }
+
+            if (matchFoul) {
+                audio.playFoulBuzzer();
+                changeTurn(activePlayer === 'p1' ? 'p2' : 'p1');
+                setCurrentBreak(0);
+            } else {
+                audio.playRewardChime();
+                adjustPoints(activePlayer, gain);
+                setCurrentBreak(c => c + gain);
+                setShotHistory(prev => [...prev, `✓ Success ! +${gain} au score.`]);
+            }
+
+            setBalls(currentBalls);
+
+            // Match over check (all potted except white)
+            const remainingPlay = currentBalls.some(b => b.type !== 'white' && !b.isPotted);
+            if (!remainingPlay) {
+                setGameState('over');
+            }
+        };
+
+        const adjustPoints = (player, pts) => {
+            setScores(prev => {
+                const next = { ...prev };
+                next[player] += pts;
+                return next;
+            });
+        };
+
+        const changeTurn = (nextUser) => {
+            setActivePlayer(nextUser);
+            setCurrentBreak(0);
+            // reset target if reds are offline
+            const list = ballsRef.current;
+            const hasReds = list.some(b => b.type === 'red' && !b.isPotted);
+            setTargetType(hasReds ? 'red' : 'color');
+        };
+
+        const drawTable = (ctx) => {
+            const activeBalls = ballsRef.current || [];
+            ctx.clearRect(0, 0, TABLE_WIDTH, TABLE_HEIGHT);
+
+            // Wood Cushions Outer borders
+            ctx.fillStyle = activeTheme.borderHex;
+            ctx.fillRect(0, 0, TABLE_WIDTH, TABLE_HEIGHT);
+
+            // Table Velvet base cloth color
+            const border = 18;
+            ctx.fillStyle = activeTheme.clothColor;
+            ctx.fillRect(border, border, TABLE_WIDTH - border * 2, TABLE_HEIGHT - border * 2);
+
+            // Velvet Inner Spot Marks
+            ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+            ctx.lineWidth = 1;
+
+            // "Baulk" line (The "D")
+            ctx.beginPath();
+            ctx.moveTo(180, border);
+            ctx.lineTo(180, TABLE_HEIGHT - border);
+            ctx.stroke();
+
+            // The semi-circle "D"
+            ctx.beginPath();
+            ctx.arc(180, 200, 50, Math.PI / 2, -Math.PI / 2, true);
+            ctx.stroke();
+
+            // Draw holes / pockets
+            for (const pok of POCKETS) {
+                ctx.beginPath();
+                ctx.arc(pok.x, pok.y, POCKET_RADIUS, 0, Math.PI * 2);
+                ctx.fillStyle = '#0a0a0a';
+                ctx.fill();
+                ctx.strokeStyle = '#c5a059';
+                ctx.lineWidth = 2.5;
+                ctx.stroke();
+            }
+
+            const whiteBall = activeBalls.find(b => b.type === 'white');
+
+            // Draw aiming lines
+            if (gameState === 'aiming' && whiteBall && !whiteBall.isPotted && activePlayer === 'p1') {
+                const angleDX = Math.cos(cueAngle);
+                const angleDY = Math.sin(cueAngle);
+
+                ctx.beginPath();
+                ctx.moveTo(whiteBall.x, whiteBall.y);
+                ctx.lineTo(whiteBall.x + angleDX * 450, whiteBall.y + angleDY * 450);
+                ctx.strokeStyle = activeTheme.glow;
+                ctx.setLineDash([4, 4]);
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+
+            // Draw balls details
+            activeBalls.forEach(b => {
+                if (b.isPotted) return;
+
+                // Simple Drop Shadow offset
+                ctx.beginPath();
+                ctx.arc(b.x + 1.2, b.y + 1.2, b.radius, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(0,0,0,0.35)';
+                ctx.fill();
+
+                // Ball primary shine circle
+                ctx.beginPath();
+                ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+                ctx.fillStyle = b.colorHex;
+                ctx.fill();
+
+                // Realistic 3D illumination gradients
+                const gradient = ctx.createRadialGradient(
+                    b.x - b.radius * 0.35, 
+                    b.y - b.radius * 0.35, 
+                    1, 
+                    b.x, b.y, b.radius
+                );
+                gradient.addColorStop(0, 'rgba(255,255,255,0.7)');
+                gradient.addColorStop(0.35, 'transparent');
+                gradient.addColorStop(1, 'rgba(0,0,0,0.45)');
+                ctx.beginPath();
+                ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+                ctx.fillStyle = gradient;
+                ctx.fill();
+            });
+
+            // Painting Cue stick
+            if (gameState === 'aiming' && whiteBall && !whiteBall.isPotted) {
+                // Shift stick backwards relative to selected power pullback
+                const shiftDist = 18 + cueBackDistance;
+                const cX = whiteBall.x - Math.cos(cueAngle) * shiftDist;
+                const cY = whiteBall.y - Math.sin(cueAngle) * shiftDist;
+
+                const tailX = whiteBall.x - Math.cos(cueAngle) * (shiftDist + 160);
+                const tailY = whiteBall.y - Math.sin(cueAngle) * (shiftDist + 160);
+
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(cX, cY);
+                ctx.lineTo(tailX, tailY);
+                ctx.strokeStyle = activeCue.colorHex;
+                ctx.lineWidth = 3.5;
+                ctx.stroke();
+
+                // Chalk-tipped cue tip point
+                ctx.beginPath();
+                ctx.moveTo(cX, cY);
+                ctx.lineTo(whiteBall.x - Math.cos(cueAngle) * (shiftDist + 6), whiteBall.y - Math.sin(cueAngle) * (shiftDist + 6));
+                ctx.strokeStyle = activeCue.secondaryHex;
+                ctx.lineWidth = 2.5;
+                ctx.stroke();
+                ctx.restore();
+            }
+        };
+
+        const handleManualShoot = () => {
+            executeCueStrike(cueAngle, cuePower);
+        };
+
+        const remainingRedsCount = balls.filter(b => b.type === 'red' && !b.isPotted).length;
+
+        return React.createElement('div', { className: "flex-1 flex flex-col xl:flex-row h-full w-full bg-[#050505] p-2 md:p-6 gap-6 relative z-10" },
+            // Left canvas frame
+            React.createElement('div', { className: "flex-1 flex flex-col bg-slate-950/40 border border-white/5 p-4 rounded-2xl relative" },
+                // TOP BAR GAME METRICS
+                React.createElement('div', { className: "flex items-center justify-between mb-4 flex-wrap gap-2 text-left" },
+                    React.createElement('div', { className: "space-y-1 font-sans" },
+                        React.createElement('div', { className: "flex items-center gap-1.5" },
+                            React.createElement('span', { className: `w-2 h-2 rounded-full ${activePlayer === 'p1' ? 'bg-emerald-500 animate-pulse' : 'bg-slate-700'}` }),
+                            React.createElement('span', { className: "text-xs font-bold uppercase tracking-wider text-white" }, profile.username)
+                        ),
+                        React.createElement('span', { className: "text-2xl font-black font-mono tracking-tight text-white" }, scores.p1, " pts")
+                    ),
+
+                    React.createElement('div', { className: "text-center space-y-1 bg-black/40 px-4 py-1.5 rounded-xl border border-white/5" },
+                        React.createElement('span', { className: "text-[9px] uppercase font-mono tracking-widest text-[#ebd296] block" }, "SÉRIE EN COURS (BREAK)"),
+                        React.createElement('span', { className: "text-base font-extrabold font-mono text-emerald-400" }, currentBreak, " pts")
+                    ),
+
+                    React.createElement('div', { className: "text-right space-y-1 font-sans" },
+                        React.createElement('div', { className: "flex items-center justify-end gap-1.5" },
+                            React.createElement('span', { className: "text-xs font-bold uppercase tracking-wider text-slate-300" }, activeMatch.mode === 'practice' ? 'ENTRAÎNEMENT' : oppDetail.name),
+                            React.createElement('span', { className: `w-2 h-2 rounded-full ${activePlayer === 'p2' ? 'bg-emerald-500 animate-pulse' : 'bg-slate-700'}` })
+                        ),
+                        React.createElement('span', { className: "text-2xl font-black font-mono tracking-tight text-white text-right block" }, scores.p2, " pts")
+                    )
+                ),
+
+                // Table canvas box
+                React.createElement('div', { className: "relative w-full max-w-[800px] mx-auto aspect-[2/1] overflow-hidden rounded-xl border border-[#c5a059]/10 bg-black/50" },
+                    React.createElement('canvas', {
+                        ref: canvasRef,
+                        width: TABLE_WIDTH,
+                        height: TABLE_HEIGHT,
+                        className: "w-full h-full cursor-crosshair block"
+                    })
+                ),
+
+                // CONTROLS INTERACTIVE PANEL
+                React.createElement('div', { className: "mt-4 grid grid-cols-1 md:grid-cols-3 gap-4" },
+                    // Shoot parameters (Angle slider & Micro adjustments)
+                    React.createElement('div', { className: "bg-black/50 p-3 rounded-xl border border-white/5 text-left space-y-2.5" },
+                        React.createElement('label', { className: "block text-[10px] uppercase font-mono tracking-wider text-[#ebd296]" }, "🧭 AJUSTEMENT DE L'ANGLE DE VISEE :"),
+                        React.createElement('input', {
+                            type: "range",
+                            min: 0,
+                            max: Math.PI * 2,
+                            step: 0.015,
+                            value: cueAngle,
+                            onChange: (e) => {
+                                setCueAngle(parseFloat(e.target.value));
+                                audio.playCollision(0.12);
+                            },
+                            disabled: activePlayer !== 'p1' || gameState !== 'aiming',
+                            className: "w-full accent-emerald-500"
+                        }),
+                        React.createElement('div', { className: "flex justify-between" },
+                            React.createElement('button', {
+                                onClick: () => {
+                                    setCueAngle(a => a - 0.01);
+                                    audio.playCollision(0.12);
+                                },
+                                disabled: activePlayer !== 'p1' || gameState !== 'aiming',
+                                className: "bg-slate-900 border border-white/5 rounded-lg px-2.5 py-1 font-mono text-[9px] uppercase hover:bg-slate-800 text-white"
+                            }, "◀ Fin -0.01 rad"),
+                            React.createElement('button', {
+                                onClick: () => {
+                                    setCueAngle(a => a + 0.01);
+                                    audio.playCollision(0.12);
+                                },
+                                disabled: activePlayer !== 'p1' || gameState !== 'aiming',
+                                className: "bg-slate-900 border border-white/5 rounded-lg px-2.5 py-1 font-mono text-[9px] uppercase hover:bg-slate-800 text-white"
+                            }, "Fin +0.01 rad ▶")
+                        )
+                    ),
+
+                    // Power & Spin vertical/horizontal details
+                    React.createElement('div', { className: "bg-black/50 p-3 rounded-xl border border-white/5 text-left space-y-2.5" },
+                        React.createElement('label', { className: "block text-[10px] uppercase font-mono tracking-wider text-[#ebd296]" }, "⚡ PUISSANCE DU COUP (CUE FORCE) :"),
+                        React.createElement('input', {
+                            type: "range",
+                            min: 5,
+                            max: 100,
+                            step: 1,
+                            value: cuePower,
+                            onChange: (e) => {
+                                setCuePower(parseInt(e.target.value));
+                            },
+                            disabled: activePlayer !== 'p1' || gameState !== 'aiming',
+                            className: "w-full accent-yellow-500"
+                        }),
+                        React.createElement('div', { className: "flex justify-between font-mono text-[9px] text-slate-400" },
+                            React.createElement('span', { className: "text-emerald-400 font-bold" }, cuePower, "% FORCE"),
+                            React.createElement('span', { className: "bg-[#10e060]/10 text-[#10e060] px-1.5 py-0.5 rounded" }, 
+                                cuePower < 30 ? 'CARESSÉ 🥬' : cuePower < 70 ? 'DURCIR 🪵' : 'KICK FRACTION 🌋'
+                            )
+                        )
+                    ),
+
+                    // Spin Effect sliders (Horizontal SpinX side, Vertical SpinY Retro)
+                    React.createElement('div', { className: "bg-black/50 p-3 rounded-xl border border-white/5 text-left space-y-2.5" },
+                        React.createElement('span', { className: "block text-[10px] uppercase font-mono tracking-wider text-[#ebd296]" }, "🎯 POSITION DE L'IMPACT (EFFET SUR BILLE) :"),
+                        React.createElement('div', { className: "grid grid-cols-2 gap-2 text-xs font-mono" },
+                            React.createElement('div', { className: "space-y-1" },
+                                React.createElement('span', { className: "block text-[8px] text-slate-500 uppercase" }, "LATÉRAL (Anglais)"),
+                                React.createElement('input', {
+                                    type: "range",
+                                    min: -1.0,
+                                    max: 1.0,
+                                    step: 0.1,
+                                    value: spinX,
+                                    onChange: (e) => setSpinX(parseFloat(e.target.value)),
+                                    disabled: activePlayer !== 'p1' || gameState !== 'aiming',
+                                    className: "w-full accent-indigo-500"
+                                })
+                            ),
+                            React.createElement('div', { className: "space-y-1" },
+                                React.createElement('span', { className: "block text-[8px] text-slate-500 uppercase" }, "EFFET VERTICAL (Rétro/Coulé)"),
+                                React.createElement('input', {
+                                    type: "range",
+                                    min: -1.0,
+                                    max: 1.0,
+                                    step: 0.1,
+                                    value: spinY,
+                                    onChange: (e) => setSpinY(parseFloat(e.target.value)),
+                                    disabled: activePlayer !== 'p1' || gameState !== 'aiming',
+                                    className: "w-full accent-rose-500"
+                                })
+                            )
+                        )
+                    )
+                ),
+
+                // Manual Shoot trigger bottom bar
+                React.createElement('div', { className: "mt-4 flex items-center justify-between gap-3 flex-wrap" },
+                    React.createElement('button', {
+                        onClick: onExit,
+                        className: "bg-slate-900 hover:bg-slate-800 border border-white/5 text-slate-400 font-mono text-xs px-5 py-2.5 rounded-xl uppercase"
+                    }, "Declaration Declarer Forfait"),
+
+                    React.createElement('div', { className: "flex items-center gap-2" },
+                        React.createElement('span', { className: "text-xs font-mono text-[#ebd296] uppercase" }, "Cible active :"),
+                        React.createElement('span', { className: "text-xs font-black uppercase bg-black/50 border border-[#ebd296]/30 px-3 py-1 rounded-xl text-white font-mono" }, 
+                            targetType === 'red' ? '🔴 ROUGE' : '🟣 TOUTES COULEURS'
+                        )
+                    ),
+
+                    activePlayer === 'p1' && gameState === 'aiming' 
+                        ? React.createElement('button', {
+                            onClick: handleManualShoot,
+                            className: "bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-black font-extrabold font-mono tracking-widest uppercase px-8 py-3 rounded-xl shadow-xl hover:shadow-emerald-500/20 text-xs transition-all animate-pulse"
+                        }, "⚡ EXÉCUTER LE COUP")
+                        : React.createElement('div', { className: "text-slate-400 font-mono text-xs italic bg-slate-950/60 px-6 py-3 rounded-xl border border-white/5" },
+                            activePlayer === 'p2' ? `L'Ordinateur (${oppDetail.name}) calcule l'effet...` : "Les billes roulent..."
+                        )
+                )
+            ),
+
+            // Right logs bar
+            React.createElement('div', { className: "w-full xl:w-80 flex flex-col space-y-4 text-left" },
+                // Opponent info layout
+                React.createElement('div', { className: "bg-slate-950/60 p-4 border border-white/5 rounded-2xl flex flex-col justify-between" },
+                    React.createElement('div', { className: "text-left space-y-1.5" },
+                        React.createElement('h4', { className: "text-xs uppercase font-mono tracking-wider text-slate-500 font-bold" }, "ADVERSAIRE DE DUEL"),
+                        React.createElement('div', { className: "flex items-center gap-2" },
+                            React.createElement('span', { className: "text-2xl" }, oppDetail.id === 'chauffeur' ? '🤵' : oppDetail.id === 'chef' ? '👨‍🍳' : oppDetail.id === 'mecanicien' ? '🔧' : oppDetail.id === 'militaire' ? '🩻' : '🇮🇹'),
+                            React.createElement('div', { className: "text-left" },
+                                React.createElement('h3', { className: "text-sm font-black text-white font-sans uppercase" }, oppDetail.name),
+                                React.createElement('p', { className: "text-[10px] font-mono text-emerald-400" }, oppDetail.role)
+                            )
+                        ),
+                        React.createElement('blockquote', { className: "text-xs text-slate-400 italic font-mono pl-2 border-l border-[#ebd296]/30 mt-1" }, 
+                            `"${oppDetail.quote}"`
+                        )
+                    )
+                ),
+
+                // Shot history log
+                React.createElement('div', { className: "bg-slate-950/50 p-4 rounded-xl border border-white/5 flex-1 flex flex-col min-h-[160px] max-h-[300px] xl:max-h-[400px] overflow-hidden" },
+                    React.createElement('h4', { className: "text-xs uppercase font-mono tracking-wider text-[#ebd296] font-bold mb-2" }, "📜 FEUILLETON DU MATCH"),
+                    React.createElement('div', { className: "flex-1 overflow-y-auto space-y-1.5 pr-1 font-mono text-[10px] text-slate-400" },
+                        shotHistory.map((sh, idx) => React.createElement('div', { key: idx, className: "bg-black/30 p-2 rounded-lg py-1 border-l-2 border-emerald-500/20" }, sh))
+                    )
+                ),
+
+                // Foul Alert details
+                foulMessage && React.createElement('div', { className: "bg-rose-500/10 border border-rose-500/20 text-rose-300 p-3 rounded-lg text-xs font-mono text-left" },
+                    React.createElement('strong', { className: "block text-[9px] uppercase tracking-widest text-rose-400" }, "⚠ FAUTE COMMISE :"),
+                    foulMessage
+                )
+            ),
+
+            // MATCH OVER GAME OVER ENDPOPUP
+            gameState === 'over' && React.createElement('div', { className: "absolute inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-fade-in" },
+                React.createElement('div', { className: "w-full max-w-md bg-slate-950 border border-emerald-500/20 rounded-2xl p-6 text-center space-y-6" },
+                    React.createElement('div', { className: "space-y-2" },
+                        React.createElement('span', { className: "text-lg font-mono" }, scores.p1 >= scores.p2 ? '🥇 VICTOIRE !' : '💀 DÉFAITE'),
+                        React.createElement('h2', { className: "text-2xl font-black uppercase text-white tracking-wider font-sans" }, "Fin de la Partie"),
+                        React.createElement('p', { className: "text-xs text-slate-400" }, "Le score final est scellé par les juges du tapis vert.")
+                    ),
+                    React.createElement('div', { className: "bg-black/50 p-4 rounded-xl border border-white/5 space-y-2" },
+                        React.createElement('div', { className: "flex justify-between text-xs font-mono text-slate-400" },
+                            React.createElement('span', {}, "Votre Score"),
+                            React.createElement('span', { className: "text-white font-bold" }, scores.p1, " pts")
+                        ),
+                        React.createElement('div', { className: "flex justify-between text-xs font-mono text-slate-400" },
+                            React.createElement('span', {}, "Adversaire"),
+                            React.createElement('span', { className: "text-white" }, scores.p2, " pts")
+                        )
+                    ),
+                    React.createElement('button', {
+                        onClick: () => {
+                            audio.playRewardChime();
+                            onGameOver(scores.p1 >= scores.p2);
+                        },
+                        className: "w-full bg-[#ebd296] hover:bg-yellow-500 text-black font-extrabold uppercase py-3 rounded-xl shadow-xl transition-all font-mono text-xs tracking-wider"
+                    }, "Retourner réclamer mes pièces")
+                )
+            )
+        );
+    }
+
+    // Mount in root node
+    const rootElement = document.getElementById('retro-snooker-app');
+    const root = ReactDOM.createRoot(rootElement);
+    root.render(React.createElement(NavigationApp));
+</script>
+</body>
+</html>
